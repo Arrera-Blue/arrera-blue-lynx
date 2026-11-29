@@ -282,10 +282,14 @@ def generate_server_install_script(
         if user.is_admin:
             cmd.extend(["-G", "wheel"])
         cmd.append(user.username)
+        q_user = shlex.quote(user.username)
+        useradd_cmd = " ".join(shlex.quote(arg) for arg in cmd)
         lines.extend(
             [
-                " ".join(shlex.quote(arg) for arg in cmd),
-                f"printf '%s:%s\\n' {shlex.quote(user.username)} {shlex.quote(user.password)} | chpasswd",
+                f"if ! id -u {q_user} >/dev/null 2>&1; then",
+                f"  {useradd_cmd}",
+                "fi",
+                f"printf '%s:%s\\n' {q_user} {shlex.quote(user.password)} | chpasswd",
             ]
         )
 

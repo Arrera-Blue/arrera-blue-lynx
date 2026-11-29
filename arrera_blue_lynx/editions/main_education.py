@@ -51,6 +51,7 @@ def build_education_pages(
         ),
         FinishPage(
             on_finish=window.next_page,
+            demo_mode=demo_mode,
         ),
     ]
 

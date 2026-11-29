@@ -1,6 +1,6 @@
 Name:           arrera-blue-lynx
 Version:        2026.1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Interface de premier démarrage pour Arrera Blue OS
 
 License:        GPL-3.0-or-later
@@ -54,6 +54,12 @@ cp -a assets/. %{buildroot}%{_datadir}/arrera-blue-lynx/assets/
 %{_datadir}/arrera-blue-lynx
 
 %changelog
+* Sun Nov 29 2026 Arrera Software <contact@arrera.org> - 2026.1.0-4
+- Purge des entrées BLS et images /boot Fedora après installation CachyOS, GRUB_DEFAULT=saved et synchro grubenv EFI
+- Fallback rpm -e --nodeps et nettoyage /boot/*fc* dans le service de nettoyage post-reboot
+- Saut automatique de HomeKernelPage sur architectures non x86_64 (ex: aarch64) et useradd idempotent
+- Planification du redémarrage système différé (2s) au clic sur « Commencer » dans FinishPage hors mode démo
+
 * Fri Nov 27 2026 Arrera Software <contact@arrera.org> - 2026.1.0-3
 - Ajout des éditions Enterprise et Server (TUI sans dépendance GTK)
 - Ajout de la mise à jour système via abpm et finalisation de la bascule complète CachyOS (dracut, grub2-mkconfig, 0-rescue)

@@ -1,3 +1,5 @@
+import os
+import subprocess
 from collections.abc import Callable
 
 import gi
@@ -16,8 +18,13 @@ class FinishPage(Gtk.Overlay):
         on_finish: Callable[[], None],
         wallpaper_filename: str = "wallpaper.jpg",
         title_text: str = "Arrera Blue est prêt",
+        *,
+        demo_mode: bool = False,
     ) -> None:
         super().__init__()
+        self._on_finish = on_finish
+        self._demo_mode = demo_mode
+
         self.set_hexpand(True)
         self.set_vexpand(True)
 
@@ -47,11 +54,11 @@ class FinishPage(Gtk.Overlay):
         content.append(title)
 
         # Bouton pilule blanc "Commencer →" en bas
-        start_btn = Gtk.Button()
-        start_btn.add_css_class("finish-start-btn")
-        start_btn.set_halign(Gtk.Align.CENTER)
-        start_btn.set_valign(Gtk.Align.END)
-        start_btn.connect("clicked", lambda _btn: on_finish())
+        self._start_btn = Gtk.Button()
+        self._start_btn.add_css_class("finish-start-btn")
+        self._start_btn.set_halign(Gtk.Align.CENTER)
+        self._start_btn.set_valign(Gtk.Align.END)
+        self._start_btn.connect("clicked", self._handle_start_clicked)
 
         btn_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         btn_content.set_halign(Gtk.Align.CENTER)
@@ -65,7 +72,22 @@ class FinishPage(Gtk.Overlay):
         arrow.set_pixel_size(24)
         btn_content.append(arrow)
 
-        start_btn.set_child(btn_content)
-        content.append(start_btn)
+        self._start_btn.set_child(btn_content)
+        content.append(self._start_btn)
 
         self.add_overlay(content)
+
+    def _handle_start_clicked(self, _btn: Gtk.Button) -> None:
+        self._start_btn.set_sensitive(False)
+        if not self._demo_mode and os.geteuid() == 0:
+            try:
+                subprocess.Popen(
+                    ["bash", "-c", "sleep 2 && (systemctl reboot || reboot)"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                print(f"[FinishPage] Impossible de planifier le redémarrage : {exc}")
+        self._on_finish()

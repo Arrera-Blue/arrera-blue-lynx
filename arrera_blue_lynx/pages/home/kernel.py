@@ -1,3 +1,4 @@
+import platform
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,11 @@ KERNEL_OPTIONS: list[KernelOption] = [
         description="Noyau optimisé pour les performances et la faible latence (gaming / usage avancé).",
     ),
 ]
+
+
+def is_cachyos_supported_arch() -> bool:
+    """Retourne True uniquement sur architecture x86_64 (CachyOS non disponible sur ARM64)."""
+    return platform.machine().lower() in ("x86_64", "amd64")
 
 
 def _find_kernel_logo(stem: str) -> Path | None:
@@ -201,6 +207,17 @@ class HomeKernelPage(Gtk.Box):
             KERNEL_OPTIONS[0],
         )
         self._select_kernel(initial)
+
+    def should_skip(self) -> bool:
+        """Saute le choix du noyau sur les architectures non supportées par CachyOS (ex: aarch64)."""
+        if not is_cachyos_supported_arch():
+            self._state.kernel = "fedora"
+            print(
+                f"[HomeKernelPage] Architecture {platform.machine()} détectée -> "
+                "noyau Fedora conservé (CachyOS x86_64 uniquement)"
+            )
+            return True
+        return False
 
     def _select_kernel(self, option: KernelOption) -> None:
         self._selected = option

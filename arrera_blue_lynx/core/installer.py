@@ -100,8 +100,34 @@ done
 
 if [ "${{#FEDORA_PKGS[@]}}" -gt 0 ]; then
   echo "Suppression des paquets noyau Fedora : ${{FEDORA_PKGS[*]}}"
-  abpm remove --dnf -y "${{FEDORA_PKGS[@]}}"
+  abpm remove --dnf -y "${{FEDORA_PKGS[@]}}" || true
+  REMAINING_PKGS=()
+  for pkg in "${{FEDORA_PKGS[@]}}"; do
+    if rpm -q "${{pkg}}" >/dev/null 2>&1; then
+      REMAINING_PKGS+=("${{pkg}}")
+    fi
+  done
+  if [ "${{#REMAINING_PKGS[@]}}" -gt 0 ]; then
+    echo "Fallback rpm -e --nodeps sur paquets résiduels : ${{REMAINING_PKGS[*]}}"
+    rpm -e --nodeps "${{REMAINING_PKGS[@]}}" 2>/dev/null || true
+  fi
 fi
+
+for bls in /boot/loader/entries/*.conf; do
+  [ -f "${{bls}}" ] || continue
+  case "$(basename "${{bls}}")" in
+    *cachyos*|*rescue*) ;;
+    *) rm -f "${{bls}}" ;;
+  esac
+done
+
+for bfile in /boot/*fc*; do
+  [ -e "${{bfile}}" ] || continue
+  case "$(basename "${{bfile}}")" in
+    *cachyos*|*rescue*) ;;
+    *) rm -f "${{bfile}}" ;;
+  esac
+done
 
 if [ -f "/boot/vmlinuz-${{KVER}}" ]; then
   for rescue_vmlinuz in /boot/vmlinuz-0-rescue-*; do
@@ -119,6 +145,11 @@ fi
 
 if [ -f /boot/grub2/grub.cfg ] && command -v grub2-mkconfig >/dev/null 2>&1; then
   grub2-mkconfig -o /boot/grub2/grub.cfg
+  sed -i -E 's/^([[:space:]]*set timeout=)[0-9]+/\\10/g; s/^([[:space:]]*set timeout_style=)[a-z]+/\\1hidden/g' /boot/grub2/grub.cfg
+fi
+
+if [ -f /boot/grub2/grubenv ] && [ -d /boot/efi/EFI/fedora ] && [ ! /boot/grub2/grubenv -ef /boot/efi/EFI/fedora/grubenv ]; then
+  cp -f /boot/grub2/grubenv /boot/efi/EFI/fedora/grubenv
 fi
 
 systemctl disable {CLEANUP_SERVICE_NAME} >/dev/null 2>&1 || true
@@ -151,13 +182,16 @@ def _build_user_commands(user: UserAccount) -> list[str]:
         cmd.extend(["-G", "wheel"])
     cmd.append(user.username)
 
+    q_user = shlex.quote(user.username)
+    useradd_cmd = " ".join(shlex.quote(arg) for arg in cmd)
     lines = [
-        " ".join(shlex.quote(arg) for arg in cmd),
-        f"printf '%s:%s\\n' {shlex.quote(user.username)} {shlex.quote(user.password)} | chpasswd",
+        f"if ! id -u {q_user} >/dev/null 2>&1; then",
+        f"  {useradd_cmd}",
+        "fi",
+        f"printf '%s:%s\\n' {q_user} {shlex.quote(user.password)} | chpasswd",
     ]
 
     if user.avatar_path:
-        q_user = shlex.quote(user.username)
         q_avatar = shlex.quote(user.avatar_path)
         lines.extend(
             [
@@ -272,11 +306,41 @@ def _build_cachyos_commands() -> list[str]:
         '  if [ ! -f "/boot/initramfs-${CACHYOS_KVER}.img" ] && command -v dracut >/dev/null 2>&1; then',
         '    dracut -f --hostonly --no-hostonly-cmdline --add plymouth --kver "${CACHYOS_KVER}" "/boot/initramfs-${CACHYOS_KVER}.img"',
         "  fi",
-        "  if [ -f /boot/grub2/grub.cfg ] && command -v grub2-mkconfig >/dev/null 2>&1; then",
-        "    grub2-mkconfig -o /boot/grub2/grub.cfg",
+        '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && [ -f "/boot/initramfs-${CACHYOS_KVER}.img" ]; then',
+        "    for bls in /boot/loader/entries/*.conf; do",
+        '      [ -f "$bls" ] || continue',
+        '      case "$(basename "$bls")" in',
+        "        *cachyos*|*rescue*) ;;",
+        '        *) rm -f "$bls" ;;',
+        "      esac",
+        "    done",
+        "    for kfile in /boot/vmlinuz-* /boot/initramfs-*.img; do",
+        '      [ -e "$kfile" ] || continue',
+        '      case "$(basename "$kfile")" in',
+        "        *cachyos*|*rescue*) ;;",
+        '        *) rm -f "$kfile" ;;',
+        "      esac",
+        "    done",
+        "  fi",
+        "  if [ -f /etc/default/grub ]; then",
+        "    if grep -qE '^GRUB_DEFAULT=' /etc/default/grub; then",
+        "      sed -i -E 's/^GRUB_DEFAULT=.*/GRUB_DEFAULT=saved/' /etc/default/grub",
+        "    else",
+        "      echo 'GRUB_DEFAULT=saved' >> /etc/default/grub",
+        "    fi",
         "  fi",
         '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && command -v grubby >/dev/null 2>&1; then',
         '    grubby --set-default="/boot/vmlinuz-${CACHYOS_KVER}" || true',
+        "  fi",
+        "  if [ -f /boot/grub2/grub.cfg ] && command -v grub2-mkconfig >/dev/null 2>&1; then",
+        "    grub2-mkconfig -o /boot/grub2/grub.cfg",
+        "    sed -i -E 's/^([[:space:]]*set timeout=)[0-9]+/\\10/g; s/^([[:space:]]*set timeout_style=)[a-z]+/\\1hidden/g' /boot/grub2/grub.cfg",
+        "  fi",
+        '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && command -v grubby >/dev/null 2>&1; then',
+        '    grubby --set-default="/boot/vmlinuz-${CACHYOS_KVER}" || true',
+        "  fi",
+        "  if [ -f /boot/grub2/grubenv ] && [ -d /boot/efi/EFI/fedora ] && [ ! /boot/grub2/grubenv -ef /boot/efi/EFI/fedora/grubenv ]; then",
+        "    cp -f /boot/grub2/grubenv /boot/efi/EFI/fedora/grubenv",
         "  fi",
         "fi",
         "mkdir -p /usr/local/sbin /etc/systemd/system",
