@@ -79,7 +79,14 @@ class FinishPage(Gtk.Overlay):
 
     def _handle_start_clicked(self, _btn: Gtk.Button) -> None:
         self._start_btn.set_sensitive(False)
-        if not self._demo_mode and os.geteuid() == 0:
+        # Si l'OOBE est piloté par arrera-oobe.sh, le script active graphical.target + gdm
+        # puis déclenche le redémarrage proprement après la fermeture de la fenêtre.
+        # Un reboot lancé ici entrerait en course avec l'activation de GDM.
+        managed_by_oobe_service = (
+            os.environ.get("ARRERA_OOBE_MANAGED") == "1"
+            or os.path.exists("/etc/arrera-oobe-edition")
+        )
+        if not self._demo_mode and not managed_by_oobe_service and os.geteuid() == 0:
             try:
                 subprocess.Popen(
                     ["bash", "-c", "sleep 2 && (systemctl reboot || reboot)"],
