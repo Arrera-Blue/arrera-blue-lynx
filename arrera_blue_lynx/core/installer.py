@@ -10,8 +10,6 @@ from gi.repository import GLib
 
 from arrera_blue_lynx.core.state import SetupState, UserAccount
 
-CACHYOS_COPR = "bieszczaders/kernel-cachyos"
-CACHYOS_COPR_REPO_ID = "copr:copr.fedorainfracloud.org:bieszczaders:kernel-cachyos"
 EDU_COPR = "arrera-software/education-suite"
 EDU_COPR_REPO_ID = "copr:copr.fedorainfracloud.org:arrera-software:education-suite"
 
@@ -65,110 +63,7 @@ EDU_FLATPAK_APPS: list[str] = [
     "org.onlyoffice.desktopeditors",
 ]
 
-CLEANUP_SCRIPT_PATH = "/usr/local/sbin/arrera-cleanup-fedora-kernel.sh"
-CLEANUP_SERVICE_NAME = "arrera-cleanup-fedora-kernel.service"
-CLEANUP_SERVICE_PATH = f"/etc/systemd/system/{CLEANUP_SERVICE_NAME}"
 INSTALL_LOG_PATH = "/root/arrera-blue-lynx-install.log"
-CLEANUP_LOG_PATH = "/root/arrera-blue-lynx-kernel-cleanup.log"
-
-_CLEANUP_SCRIPT_CONTENT = f"""#!/usr/bin/env bash
-set -euo pipefail
-
-if [ -d /root ] && [ "$(id -u)" -eq 0 ]; then
-  touch {CLEANUP_LOG_PATH}
-  chmod 600 {CLEANUP_LOG_PATH}
-  exec > >(tee -a {CLEANUP_LOG_PATH}) 2>&1
-fi
-echo "=== [$(date -Iseconds)] Vérification nettoyage noyau Fedora ==="
-
-# Ne supprime le noyau Fedora que si le système a bien démarré sur CachyOS
-KVER="$(uname -r)"
-case "${{KVER}}" in
-  *cachyos*) ;;
-  *)
-    echo "Noyau actif (${{KVER}}) != cachyos, nettoyage ignoré."
-    exit 0
-    ;;
-esac
-
-FEDORA_PKGS=()
-for pkg in kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra kernel-devel kernel-devel-matched kernel-uki-virt; do
-  if rpm -q "${{pkg}}" >/dev/null 2>&1; then
-    FEDORA_PKGS+=("${{pkg}}")
-  fi
-done
-
-if [ "${{#FEDORA_PKGS[@]}}" -gt 0 ]; then
-  echo "Suppression des paquets noyau Fedora : ${{FEDORA_PKGS[*]}}"
-  abpm remove --dnf -y "${{FEDORA_PKGS[@]}}" || true
-  REMAINING_PKGS=()
-  for pkg in "${{FEDORA_PKGS[@]}}"; do
-    if rpm -q "${{pkg}}" >/dev/null 2>&1; then
-      REMAINING_PKGS+=("${{pkg}}")
-    fi
-  done
-  if [ "${{#REMAINING_PKGS[@]}}" -gt 0 ]; then
-    echo "Fallback rpm -e --nodeps sur paquets résiduels : ${{REMAINING_PKGS[*]}}"
-    rpm -e --nodeps "${{REMAINING_PKGS[@]}}" 2>/dev/null || true
-  fi
-fi
-
-for bls in /boot/loader/entries/*.conf; do
-  [ -f "${{bls}}" ] || continue
-  case "$(basename "${{bls}}")" in
-    *cachyos*|*rescue*) ;;
-    *) rm -f "${{bls}}" ;;
-  esac
-done
-
-for bfile in /boot/*fc*; do
-  [ -e "${{bfile}}" ] || continue
-  case "$(basename "${{bfile}}")" in
-    *cachyos*|*rescue*) ;;
-    *) rm -f "${{bfile}}" ;;
-  esac
-done
-
-if [ -f "/boot/vmlinuz-${{KVER}}" ]; then
-  for rescue_vmlinuz in /boot/vmlinuz-0-rescue-*; do
-    [ -e "${{rescue_vmlinuz}}" ] || continue
-    cp -f "/boot/vmlinuz-${{KVER}}" "${{rescue_vmlinuz}}"
-  done
-fi
-
-if [ -f "/boot/initramfs-${{KVER}}.img" ]; then
-  for rescue_initramfs in /boot/initramfs-0-rescue-*.img; do
-    [ -e "${{rescue_initramfs}}" ] || continue
-    cp -f "/boot/initramfs-${{KVER}}.img" "${{rescue_initramfs}}"
-  done
-fi
-
-if [ -f /boot/grub2/grub.cfg ] && command -v grub2-mkconfig >/dev/null 2>&1; then
-  grub2-mkconfig -o /boot/grub2/grub.cfg
-  sed -i -E 's/^([[:space:]]*set timeout=)[0-9]+/\\10/g; s/^([[:space:]]*set timeout_style=)[a-z]+/\\1hidden/g' /boot/grub2/grub.cfg
-fi
-
-if [ -f /boot/grub2/grubenv ] && [ -d /boot/efi/EFI/fedora ] && [ ! /boot/grub2/grubenv -ef /boot/efi/EFI/fedora/grubenv ]; then
-  cp -f /boot/grub2/grubenv /boot/efi/EFI/fedora/grubenv
-fi
-
-systemctl disable {CLEANUP_SERVICE_NAME} >/dev/null 2>&1 || true
-rm -f {CLEANUP_SERVICE_PATH} {CLEANUP_SCRIPT_PATH}
-systemctl daemon-reload >/dev/null 2>&1 || true
-echo "=== [$(date -Iseconds)] Nettoyage terminé ==="
-"""
-
-_CLEANUP_SERVICE_CONTENT = f"""[Unit]
-Description=Nettoyage du noyau Fedora après démarrage sur CachyOS
-After=local-fs.target
-
-[Service]
-Type=oneshot
-ExecStart={CLEANUP_SCRIPT_PATH}
-
-[Install]
-WantedBy=multi-user.target
-"""
 
 
 def _emit_step(start_pct: int, end_pct: int, msg: str) -> str:
@@ -284,73 +179,6 @@ def _build_office_commands(state: SetupState, office_range: tuple[int, int]) -> 
     ]
 
 
-def _build_cachyos_commands() -> list[str]:
-    """Installe le noyau CachyOS et planifie la suppression du noyau Fedora au reboot suivant."""
-    return [
-        "",
-        _emit_step(40, 48, "Ajout du dépôt CachyOS"),
-        f"if [ ! -f {shlex.quote(f'/etc/yum.repos.d/_{CACHYOS_COPR_REPO_ID}.repo')} ]; then",
-        f"  abpm repo add {shlex.quote(CACHYOS_COPR)}",
-        "fi",
-        "abpm clean expire-cache",
-        _emit_step(48, 68, "Installation du noyau CachyOS"),
-        "abpm install --dnf --progress kernel-cachyos kernel-cachyos-devel-matched",
-        # Nécessaire avec SELinux en mode enforcing pour le chargement des modules CachyOS
-        "if command -v setsebool >/dev/null 2>&1; then setsebool -P domain_kernel_load_modules on || true; fi",
-        _emit_step(68, 75, "Configuration du démarrage sur CachyOS"),
-        'CACHYOS_KVER=$(ls -1 /usr/lib/modules 2>/dev/null | grep \'cachyos\' | sort -V | tail -n 1 || true)',
-        'if [ -n "${CACHYOS_KVER}" ]; then',
-        '  if [ ! -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && [ -f "/usr/lib/modules/${CACHYOS_KVER}/vmlinuz" ]; then',
-        '    cp -f "/usr/lib/modules/${CACHYOS_KVER}/vmlinuz" "/boot/vmlinuz-${CACHYOS_KVER}"',
-        "  fi",
-        '  if [ ! -f "/boot/initramfs-${CACHYOS_KVER}.img" ] && command -v dracut >/dev/null 2>&1; then',
-        '    dracut -f --hostonly --no-hostonly-cmdline --add plymouth --kver "${CACHYOS_KVER}" "/boot/initramfs-${CACHYOS_KVER}.img"',
-        "  fi",
-        '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && [ -f "/boot/initramfs-${CACHYOS_KVER}.img" ]; then',
-        "    for bls in /boot/loader/entries/*.conf; do",
-        '      [ -f "$bls" ] || continue',
-        '      case "$(basename "$bls")" in',
-        "        *cachyos*|*rescue*) ;;",
-        '        *) rm -f "$bls" ;;',
-        "      esac",
-        "    done",
-        "    for kfile in /boot/vmlinuz-* /boot/initramfs-*.img; do",
-        '      [ -e "$kfile" ] || continue',
-        '      case "$(basename "$kfile")" in',
-        "        *cachyos*|*rescue*) ;;",
-        '        *) rm -f "$kfile" ;;',
-        "      esac",
-        "    done",
-        "  fi",
-        "  if [ -f /etc/default/grub ]; then",
-        "    if grep -qE '^GRUB_DEFAULT=' /etc/default/grub; then",
-        "      sed -i -E 's/^GRUB_DEFAULT=.*/GRUB_DEFAULT=saved/' /etc/default/grub",
-        "    else",
-        "      echo 'GRUB_DEFAULT=saved' >> /etc/default/grub",
-        "    fi",
-        "  fi",
-        '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && command -v grubby >/dev/null 2>&1; then',
-        '    grubby --set-default="/boot/vmlinuz-${CACHYOS_KVER}" || true',
-        "  fi",
-        "  if [ -f /boot/grub2/grub.cfg ] && command -v grub2-mkconfig >/dev/null 2>&1; then",
-        "    grub2-mkconfig -o /boot/grub2/grub.cfg",
-        "    sed -i -E 's/^([[:space:]]*set timeout=)[0-9]+/\\10/g; s/^([[:space:]]*set timeout_style=)[a-z]+/\\1hidden/g' /boot/grub2/grub.cfg",
-        "  fi",
-        '  if [ -f "/boot/vmlinuz-${CACHYOS_KVER}" ] && command -v grubby >/dev/null 2>&1; then',
-        '    grubby --set-default="/boot/vmlinuz-${CACHYOS_KVER}" || true',
-        "  fi",
-        "  if [ -f /boot/grub2/grubenv ] && [ -d /boot/efi/EFI/fedora ] && [ ! /boot/grub2/grubenv -ef /boot/efi/EFI/fedora/grubenv ]; then",
-        "    cp -f /boot/grub2/grubenv /boot/efi/EFI/fedora/grubenv",
-        "  fi",
-        "fi",
-        "mkdir -p /usr/local/sbin /etc/systemd/system",
-        f"cat <<'EOF_CLEANUP_SCRIPT' > {CLEANUP_SCRIPT_PATH}\n{_CLEANUP_SCRIPT_CONTENT.rstrip()}\nEOF_CLEANUP_SCRIPT",
-        f"chmod 755 {CLEANUP_SCRIPT_PATH}",
-        f"cat <<'EOF_CLEANUP_SERVICE' > {CLEANUP_SERVICE_PATH}\n{_CLEANUP_SERVICE_CONTENT.rstrip()}\nEOF_CLEANUP_SERVICE",
-        f"systemctl enable {CLEANUP_SERVICE_NAME}",
-    ]
-
-
 def generate_home_install_script(state: SetupState, *, log_to_root: bool = True) -> str:
     """Génère le script bash complet de configuration pour l'édition Home."""
     lines = _build_base_system_commands(
@@ -360,12 +188,8 @@ def generate_home_install_script(state: SetupState, *, log_to_root: bool = True)
         users_range=(10, 20),
         log_to_root=log_to_root,
     )
-    lines.extend(_build_system_update_commands((20, 40)))
-
-    if state.kernel == "cachyos":
-        lines.extend(_build_cachyos_commands())
-
-    lines.extend(_build_office_commands(state, (75, 98)))
+    lines.extend(_build_system_update_commands((20, 65)))
+    lines.extend(_build_office_commands(state, (65, 98)))
     lines.extend(
         [
             "",

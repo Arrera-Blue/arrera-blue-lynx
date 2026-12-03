@@ -6,7 +6,6 @@ from arrera_blue_lynx.pages.common.install import InstallPage
 from arrera_blue_lynx.pages.common.language import LanguagePage
 from arrera_blue_lynx.pages.common.welcome import WelcomePage
 from arrera_blue_lynx.pages.common.wifi import WifiPage
-from arrera_blue_lynx.pages.home.kernel import HomeKernelPage
 from arrera_blue_lynx.pages.home.office import HomeOfficePage
 from arrera_blue_lynx.pages.home.user_account import HomeUserAccountPage
 
@@ -36,11 +35,6 @@ def build_home_pages(
             on_next=window.next_page,
             on_back=window.previous_page,
             check_system_users=not demo_mode,
-        ),
-        HomeKernelPage(
-            state=window.state,
-            on_next=window.next_page,
-            on_back=window.previous_page,
         ),
         HomeOfficePage(
             state=window.state,
