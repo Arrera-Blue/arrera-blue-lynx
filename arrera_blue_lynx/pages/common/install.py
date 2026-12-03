@@ -72,7 +72,7 @@ def _build_slides(edition: str, logo_filename: str) -> list[_SlideData]:
         ),
         _SlideData(
             title="Configuré selon vos choix",
-            body="Votre langue, votre noyau et vos logiciels favoris sont en cours de mise en place.",
+            body="Votre langue, votre compte et vos logiciels favoris sont en cours de mise en place.",
             icon_name="preferences-system-symbolic",
         ),
         _SlideData(
@@ -273,11 +273,11 @@ class InstallPage(Gtk.Box):
                 return f"Installation des logiciels en cours ({self._state.office_suite})"
             return "Installation des logiciels en cours"
         if percent < 95:
-            if self._edition == "home":
-                return f"Configuration du noyau ({self._state.kernel})"
             if self._edition == "enterprise":
                 return "Finalisation de la mise à jour système"
-            return "Configuration des profils Education"
+            if self._edition == "education":
+                return "Configuration des profils Education"
+            return "Finalisation de la configuration"
         return "Finalisation de la configuration"
 
     def _demo_tick(self) -> bool:

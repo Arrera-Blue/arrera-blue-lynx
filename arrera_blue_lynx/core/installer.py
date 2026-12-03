@@ -133,7 +133,7 @@ def _build_base_system_commands(
         [
             'trap \'echo "[ERREUR] Commande échouée à la ligne ${LINENO} (code $?)"\' ERR',
             f'echo "=== [$(date -Iseconds)] Début installation ({edition}) ==="',
-            f"echo {shlex.quote(f'Config: lang={state.language} | users=[{usernames}] | kernel={state.kernel} | office={state.office_suite}')}",
+            f"echo {shlex.quote(f'Config: lang={state.language} | users=[{usernames}] | office={state.office_suite}')}",
             "",
             _emit_step(*locale_range, "Configuration de la langue du système"),
             f"localectl set-locale LANG={shlex.quote(state.language)}",
