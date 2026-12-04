@@ -70,6 +70,36 @@ def _emit_step(start_pct: int, end_pct: int, msg: str) -> str:
     return f"echo {shlex.quote(f'STEP:{start_pct}:{end_pct}:{msg}')}"
 
 
+def _build_flatpak_retry_helper() -> list[str]:
+    """Définit une fonction bash résiliente (détection archi dynamique + 3 tentatives)."""
+    return [
+        "",
+        "install_flatpak_with_retry() {",
+        '  local app="$1"',
+        '  local arch="$(uname -m)"',
+        "  if command -v flatpak >/dev/null 2>&1; then",
+        '    local info_err',
+        '    if ! info_err=$(flatpak remote-info --system flathub "$app" --arch="$arch" 2>&1 >/dev/null); then',
+        '      if printf "%s" "$info_err" | grep -qiE "no such ref|not found|unable to find"; then',
+        '        echo "[INFO] Flatpak \'${app}\' indisponible pour l\'architecture ${arch} sur flathub — ignoré."',
+        "        return 0",
+        "      fi",
+        "    fi",
+        "  fi",
+        "  local attempt",
+        "  for attempt in 1 2 3; do",
+        '    if abpm install --flatpak --progress "$app"; then',
+        "      return 0",
+        "    fi",
+        '    echo "[WARN] Échec installation Flatpak \'${app}\' (tentative ${attempt}/3), nouvelle tentative dans 3s..."',
+        "    sleep 3",
+        "  done",
+        '  echo "[WARN] Impossible d\'installer \'${app}\' après 3 tentatives (ignoré)."',
+        "  return 0",
+        "}",
+    ]
+
+
 def _build_user_commands(user: UserAccount) -> list[str]:
     full_name = f"{user.first_name} {user.last_name}".strip()
     cmd = ["useradd", "-m", "-c", full_name]
@@ -172,6 +202,14 @@ def _build_office_commands(state: SetupState, office_range: tuple[int, int]) -> 
     if office_entry is None:
         return []
     label, office_cmd = office_entry
+    if "--flatpak" in office_cmd:
+        app_id = office_cmd[-1]
+        return [
+            *_build_flatpak_retry_helper(),
+            "",
+            _emit_step(*office_range, f"Installation de {label}"),
+            f"install_flatpak_with_retry {shlex.quote(app_id)}",
+        ]
     return [
         "",
         _emit_step(*office_range, f"Installation de {label}"),
@@ -234,10 +272,11 @@ def generate_education_install_script(state: SetupState, *, log_to_root: bool = 
     lines.extend(_build_system_update_commands((18, 35)))
 
     dnf_cmd = ["abpm", "install", "--dnf", "--progress", *EDU_DNF_PACKAGES]
-    flatpak_cmd = ["abpm", "install", "--flatpak", "--progress", *EDU_FLATPAK_APPS]
+    flatpak_apps = list(EDU_FLATPAK_APPS)
 
     lines.extend(
         [
+            *_build_flatpak_retry_helper(),
             "",
             _emit_step(35, 40, "Activation du dépôt Education Suite"),
             f"if [ ! -f {shlex.quote(f'/etc/yum.repos.d/_{EDU_COPR_REPO_ID}.repo')} ]; then",
@@ -248,8 +287,19 @@ def generate_education_install_script(state: SetupState, *, log_to_root: bool = 
             _emit_step(40, 70, "Installation des logiciels système Education"),
             " ".join(shlex.quote(arg) for arg in dnf_cmd),
             "",
-            _emit_step(70, 98, "Installation des applications Flathub Education"),
-            " ".join(shlex.quote(arg) for arg in flatpak_cmd),
+        ]
+    )
+
+    total_fp = max(1, len(flatpak_apps))
+    for idx, app_id in enumerate(flatpak_apps):
+        step_start = 70 + int((28 * idx) / total_fp)
+        step_end = 70 + int((28 * (idx + 1)) / total_fp)
+        app_short = app_id.rsplit(".", 1)[-1]
+        lines.append(_emit_step(step_start, step_end, f"Installation Flathub : {app_short}"))
+        lines.append(f"install_flatpak_with_retry {shlex.quote(app_id)}")
+
+    lines.extend(
+        [
             "",
             'echo "=== [$(date -Iseconds)] Fin installation (education) ==="',
             _emit_step(100, 100, "Installation terminée"),

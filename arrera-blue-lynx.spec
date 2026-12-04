@@ -1,6 +1,6 @@
 Name:           arrera-blue-lynx
 Version:        2026.1.0
-Release:        8%{?dist}
+Release:        9%{?dist}
 Summary:        Interface de premier démarrage pour Arrera Blue OS
 
 License:        GPL-3.0-or-later
@@ -54,6 +54,9 @@ cp -a assets/. %{buildroot}%{_datadir}/arrera-blue-lynx/assets/
 %{_datadir}/arrera-blue-lynx
 
 %changelog
+* Fri Dec 04 2026 Arrera Software <contact@arrera.org> - 2026.1.0-9
+- Vérification dynamique de l'architecture Flatpak (flatpak remote-info --arch) et installation un par un avec 3 retries non bloquants
+
 * Thu Dec 03 2026 Arrera Software <contact@arrera.org> - 2026.1.0-6
 - Suppression du choix et de l'installation du noyau CachyOS (conservation exclusive du noyau Fedora officiel signé Secure Boot)
 
