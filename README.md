@@ -8,13 +8,13 @@ Interface de premier démarrage (OOBE) pour **Arrera Blue OS** (éditions **Home
 
 ### Édition Home (`arrera-blue-lynx-home`)
 1. Bienvenue & sélection de la langue système (`localectl set-locale`).
-2. Connexion réseau : étape Wi-Fi via `nmcli` (ignorée automatiquement si une connexion Ethernet fonctionnelle est détectée).
+2. Connexion réseau : étape Wi-Fi via `nmcli` (ignorée automatiquement si une connexion Ethernet fonctionnelle est détectée). Elle est facultative : « Ignorer cette étape » continue sans mises à jour ni logiciels en ligne.
 3. Création de l'utilisateur principal (administrateur ou non, avatar AccountsService) et mot de passe `root` (optionnel si l'utilisateur est admin, obligatoire sinon).
 4. Choix du noyau : **Fedora** (défaut) ou **CachyOS** (ajout du Copr `bieszczaders/kernel-cachyos` via `abpm`, génération/vérification `dracut` + `grubby` + `grub2-mkconfig` et suppression différée du noyau Fedora + mise à jour `0-rescue` au redémarrage suivant via `arrera-cleanup-fedora-kernel.service`).
 5. Mise à jour système via `abpm update -y --progress` (si Internet est actif) et choix optionnel de bureautique : **LibreOffice** (DNF), **OnlyOffice** (Flathub) ou aucun.
 
 ### Édition Education (`arrera-blue-lynx-education`)
-1. Bienvenue, langue et Wi-Fi (identique à Home).
+1. Bienvenue, langue et Wi-Fi. Contrairement à Home, **Internet est obligatoire** (Wi-Fi ou Ethernet) : tous les logiciels de l'édition sont téléchargés par l'assistant. Les applications Flathub non installées sont listées à la fin, avec « Réessayer » ou « Continuer sans ces applications ».
 2. Création du compte adulte (administrateur obligatoire).
 3. Création optionnelle d'un ou plusieurs comptes enfants/adolescents (profils d'âge, non administrateurs).
 4. Mise à jour système via `abpm update -y --progress` (si Internet est actif), activation du Copr `arrera-software/education-suite` si absent et installation des paquets éducatifs via `abpm` (DNF + Flathub ; *Arrera Edu Pilot* non inclus pour le moment).

@@ -63,6 +63,19 @@ EDU_FLATPAK_APPS: list[str] = [
     "org.onlyoffice.desktopeditors",
 ]
 
+# Noms affichés à l'utilisateur quand une application n'a pas pu être installée
+APP_LABELS: dict[str, str] = {
+    "libreoffice": "LibreOffice",
+    "org.tuxpaint.Tuxpaint": "Tux Paint",
+    "com.tux4kids.tuxmath": "TuxMath",
+    "lol.siembra.tuxtypeplus": "Tux Typing",
+    "edu.mit.Scratch": "Scratch",
+    "org.geogebra.GeoGebra": "GeoGebra",
+    "ch.openboard.OpenBoard": "OpenBoard",
+    "com.github.xournalpp.xournalpp": "Xournal++",
+    "org.onlyoffice.desktopeditors": "OnlyOffice",
+}
+
 INSTALL_LOG_PATH = "/root/arrera-blue-lynx-install.log"
 
 
@@ -95,6 +108,7 @@ def _build_flatpak_retry_helper() -> list[str]:
         "    sleep 3",
         "  done",
         '  echo "[WARN] Impossible d\'installer \'${app}\' après 3 tentatives (ignoré)."',
+        '  echo "MISSING:${app}"',
         "  return 0",
         "}",
     ]
@@ -131,6 +145,16 @@ def _build_user_commands(user: UserAccount) -> list[str]:
     return lines
 
 
+def _build_log_commands() -> list[str]:
+    return [
+        'if [ -d /root ] && [ "$(id -u)" -eq 0 ]; then',
+        f"  touch {INSTALL_LOG_PATH}",
+        f"  chmod 600 {INSTALL_LOG_PATH}",
+        f"  exec > >(tee -a {INSTALL_LOG_PATH}) 2>&1",
+        "fi",
+    ]
+
+
 def _build_base_system_commands(
     state: SetupState,
     *,
@@ -149,15 +173,7 @@ def _build_base_system_commands(
     ]
 
     if log_to_root:
-        lines.extend(
-            [
-                'if [ -d /root ] && [ "$(id -u)" -eq 0 ]; then',
-                f"  touch {INSTALL_LOG_PATH}",
-                f"  chmod 600 {INSTALL_LOG_PATH}",
-                f"  exec > >(tee -a {INSTALL_LOG_PATH}) 2>&1",
-                "fi",
-            ]
-        )
+        lines.extend(_build_log_commands())
 
     lines.extend(
         [
@@ -183,12 +199,23 @@ def _build_base_system_commands(
     return lines
 
 
+NETWORK_CHECK = (
+    "if ip route show default 2>/dev/null | grep -q . || "
+    'nmcli -t -f CONNECTIVITY general 2>/dev/null | grep -qiE "^(full|limited|portal)$"; then'
+)
+
+
+def _install_or_report_missing(cmd: list[str], app_id: str) -> str:
+    """Un échec ne bloque pas le premier démarrage : l'application est signalée à la fin."""
+    return f"{' '.join(shlex.quote(arg) for arg in cmd)} || echo {shlex.quote(f'MISSING:{app_id}')}"
+
+
 def _build_system_update_commands(update_range: tuple[int, int]) -> list[str]:
     """Met à jour le système et les applications via abpm si Internet est disponible."""
     return [
         "",
         _emit_step(*update_range, "Mise à jour du système via abpm"),
-        'if ip route show default 2>/dev/null | grep -q . || nmcli -t -f CONNECTIVITY general 2>/dev/null | grep -qiE "^(full|limited|portal)$"; then',
+        NETWORK_CHECK,
         "  abpm clean expire-cache || true",
         "  abpm update -y --progress || true",
         "else",
@@ -213,7 +240,7 @@ def _build_office_commands(state: SetupState, office_range: tuple[int, int]) -> 
     return [
         "",
         _emit_step(*office_range, f"Installation de {label}"),
-        " ".join(shlex.quote(arg) for arg in office_cmd),
+        _install_or_report_missing(office_cmd, office_cmd[-1]),
     ]
 
 
@@ -278,6 +305,13 @@ def generate_education_install_script(state: SetupState, *, log_to_root: bool = 
         [
             *_build_flatpak_retry_helper(),
             "",
+            # Les logiciels de l'édition sont tous téléchargés ici : Internet est obligatoire
+            NETWORK_CHECK,
+            "  :",
+            "else",
+            '  echo "PROGRESS:ERROR:Connexion Internet requise pour installer les logiciels Education."',
+            "  exit 1",
+            "fi",
             _emit_step(35, 40, "Activation du dépôt Education Suite"),
             f"if [ ! -f {shlex.quote(f'/etc/yum.repos.d/_{EDU_COPR_REPO_ID}.repo')} ]; then",
             f"  abpm repo add {shlex.quote(EDU_COPR)}",
@@ -309,10 +343,31 @@ def generate_education_install_script(state: SetupState, *, log_to_root: bool = 
     return "\n".join(lines)
 
 
+def generate_missing_apps_script(app_ids: list[str], *, log_to_root: bool = True) -> str:
+    """Génère le script qui retente uniquement les applications manquantes."""
+    lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
+    if log_to_root:
+        lines.extend(_build_log_commands())
+    lines.append('echo "=== [$(date -Iseconds)] Nouvelle tentative : applications manquantes ==="')
+    lines.extend(_build_flatpak_retry_helper())
+
+    for idx, app_id in enumerate(app_ids):
+        start = int(98 * idx / len(app_ids))
+        end = int(98 * (idx + 1) / len(app_ids))
+        lines.append(_emit_step(start, end, f"Installation de {APP_LABELS.get(app_id, app_id)}"))
+        if app_id == "libreoffice":
+            lines.append(_install_or_report_missing(OFFICE_COMMANDS[app_id][1], app_id))
+        else:
+            lines.append(f"install_flatpak_with_retry {shlex.quote(app_id)}")
+
+    lines.extend([_emit_step(100, 100, "Installation terminée"), ""])
+    return "\n".join(lines)
+
+
 def _run_install_script(
     script_content: str,
     on_progress: Callable[[float, str], None],
-    on_success: Callable[[], None],
+    on_success: Callable[[list[str]], None],
     on_error: Callable[[str], None],
 ) -> None:
     """Exécute un script généré en arrière-plan et remonte la progression à l'UI GTK."""
@@ -338,6 +393,7 @@ def _run_install_script(
             step_end = 0
             current_msg = "Préparation de l'installation"
             last_error: str | None = None
+            missing: list[str] = []
 
             assert proc.stdout is not None
             for raw_line in proc.stdout:
@@ -349,6 +405,8 @@ def _run_install_script(
                         step_end = max(step_start, int(parts[2]))
                         current_msg = parts[3]
                         GLib.idle_add(on_progress, step_start / 100.0, current_msg)
+                elif line.startswith("MISSING:"):
+                    missing.append(line.removeprefix("MISSING:"))
                 elif line.startswith("PROGRESS:ERROR:"):
                     last_error = line.removeprefix("PROGRESS:ERROR:").strip()
                 elif line.startswith("[ERREUR]") and last_error is None:
@@ -364,7 +422,7 @@ def _run_install_script(
             rc = proc.wait()
             if rc == 0:
                 GLib.idle_add(on_progress, 1.0, "Installation terminée")
-                GLib.idle_add(on_success)
+                GLib.idle_add(on_success, missing)
             else:
                 GLib.idle_add(on_error, last_error or f"Échec du script (code {rc}).")
         except (OSError, subprocess.SubprocessError) as exc:
@@ -375,10 +433,25 @@ def _run_install_script(
     threading.Thread(target=worker, daemon=True).start()
 
 
+def run_missing_apps_install(
+    app_ids: list[str],
+    on_progress: Callable[[float, str], None],
+    on_success: Callable[[list[str]], None],
+    on_error: Callable[[str], None],
+) -> None:
+    """Retente l'installation des applications manquantes."""
+    _run_install_script(
+        generate_missing_apps_script(app_ids),
+        on_progress=on_progress,
+        on_success=on_success,
+        on_error=on_error,
+    )
+
+
 def run_home_install(
     state: SetupState,
     on_progress: Callable[[float, str], None],
-    on_success: Callable[[], None],
+    on_success: Callable[[list[str]], None],
     on_error: Callable[[str], None],
 ) -> None:
     """Lance le script d'installation pour l'édition Home."""
@@ -393,7 +466,7 @@ def run_home_install(
 def run_enterprise_install(
     state: SetupState,
     on_progress: Callable[[float, str], None],
-    on_success: Callable[[], None],
+    on_success: Callable[[list[str]], None],
     on_error: Callable[[str], None],
 ) -> None:
     """Lance le script d'installation pour l'édition Enterprise."""
@@ -408,7 +481,7 @@ def run_enterprise_install(
 def run_education_install(
     state: SetupState,
     on_progress: Callable[[float, str], None],
-    on_success: Callable[[], None],
+    on_success: Callable[[list[str]], None],
     on_error: Callable[[str], None],
 ) -> None:
     """Lance le script d'installation pour l'édition Education."""

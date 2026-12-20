@@ -199,6 +199,13 @@ class HomeOfficePage(Gtk.Box):
         )
         self._apply_selection(initial)
 
+    def should_skip(self) -> bool:
+        """Saute cette page sans réseau : aucune suite ne pourrait être téléchargée."""
+        if self._state.network_mode != "none":
+            return False
+        self._apply_selection(None)
+        return True
+
     def _toggle_office(self, option: OfficeOption) -> None:
         # Recliquer sur la carte déjà sélectionnée la désélectionne
         if self._selected is not None and self._selected.id == option.id:

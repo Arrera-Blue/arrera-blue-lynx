@@ -9,9 +9,11 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from arrera_blue_lynx.core.installer import (
+    APP_LABELS,
     run_education_install,
     run_enterprise_install,
     run_home_install,
+    run_missing_apps_install,
 )
 from arrera_blue_lynx.core.paths import get_asset_path
 from arrera_blue_lynx.core.state import SetupState
@@ -106,6 +108,7 @@ class InstallPage(Gtk.Box):
         self._demo_percent: int = 0
         self._slide_widgets: list[Gtk.Widget] = []
         self._current_slide: int = 0
+        self._missing_apps: list[str] = []
 
         self.add_css_class("setup-white-page")
         self.set_hexpand(True)
@@ -157,12 +160,33 @@ class InstallPage(Gtk.Box):
         self._status_label = Gtk.Label(label="Préparation de l'installation — 0 %")
         self._status_label.add_css_class("install-status-label")
         self._status_label.set_halign(Gtk.Align.CENTER)
+        self._status_label.set_wrap(True)
+        self._status_label.set_justify(Gtk.Justification.CENTER)
         progress_box.append(self._status_label)
 
         self._progress_bar = Gtk.ProgressBar()
         self._progress_bar.add_css_class("install-progress")
         self._progress_bar.set_fraction(0.0)
         progress_box.append(self._progress_bar)
+
+        # Le script est relançable : les comptes déjà créés ne sont pas recréés
+        self._retry_btn = Gtk.Button(label="Réessayer")
+        self._retry_btn.add_css_class("suggested-action")
+        self._retry_btn.add_css_class("pill")
+        self._retry_btn.set_visible(False)
+        self._retry_btn.connect("clicked", lambda _btn: self._retry())
+
+        # Proposé seulement s'il manque des applications (le système, lui, est prêt)
+        self._continue_btn = Gtk.Button(label="Continuer sans ces applications")
+        self._continue_btn.add_css_class("pill")
+        self._continue_btn.set_visible(False)
+        self._continue_btn.connect("clicked", lambda _btn: self.finish())
+
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        buttons.set_halign(Gtk.Align.CENTER)
+        buttons.append(self._continue_btn)
+        buttons.append(self._retry_btn)
+        progress_box.append(buttons)
 
         content.append(progress_box)
 
@@ -211,11 +235,29 @@ class InstallPage(Gtk.Box):
     def _on_carousel_page_changed(self, _carousel: Adw.Carousel, index: int) -> None:
         self._current_slide = index
 
-    def on_enter(self) -> None:
+    def _start_progress(self) -> None:
         self._stop_timers()
         self._status_label.remove_css_class("wifi-error-label")
+        self._retry_btn.set_visible(False)
+        self._continue_btn.set_visible(False)
         self._slide_timer_id = GLib.timeout_add_seconds(4, self._advance_slide)
         self.set_progress(0.0, "Préparation de l'installation")
+
+    def _retry(self) -> None:
+        if not self._missing_apps:
+            self.on_enter()
+            return
+        self._start_progress()
+        run_missing_apps_install(
+            self._missing_apps,
+            on_progress=self.set_progress,
+            on_success=self._on_install_success,
+            on_error=self._on_install_error,
+        )
+
+    def on_enter(self) -> None:
+        self._missing_apps = []
+        self._start_progress()
 
         if self._demo_mode:
             self._demo_percent = 0
@@ -244,8 +286,16 @@ class InstallPage(Gtk.Box):
                 on_error=self._on_install_error,
             )
 
-    def _on_install_success(self) -> None:
-        GLib.timeout_add(700, self._finish_once)
+    def _on_install_success(self, missing: list[str]) -> None:
+        self._missing_apps = missing
+        if not missing:
+            GLib.timeout_add(700, self._finish_once)
+            return
+        self._stop_timers()
+        names = ", ".join(APP_LABELS.get(app_id, app_id) for app_id in missing)
+        self._status_label.set_label(f"Applications non installées : {names}")
+        self._retry_btn.set_visible(True)
+        self._continue_btn.set_visible(True)
 
     def _on_install_error(self, message: str) -> None:
         self._stop_timers()
@@ -253,6 +303,8 @@ class InstallPage(Gtk.Box):
         self._status_label.set_label(
             f"Erreur : {message} (détails dans /root/arrera-blue-lynx-install.log)"
         )
+        self._retry_btn.set_visible(True)
+        self._continue_btn.set_visible(bool(self._missing_apps))
 
     def _advance_slide(self) -> bool:
         if not self._slide_widgets:

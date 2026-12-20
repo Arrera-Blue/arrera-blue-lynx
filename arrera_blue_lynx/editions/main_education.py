@@ -29,6 +29,7 @@ def build_education_pages(
             on_next=window.next_page,
             on_back=window.previous_page,
             force_show=force_wifi,
+            required=True,
         ),
         EducationAdultAccountPage(
             state=window.state,

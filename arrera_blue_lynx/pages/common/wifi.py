@@ -10,6 +10,7 @@ from gi.repository import Adw, GLib, Gtk
 from arrera_blue_lynx.core.network import (
     WifiNetwork,
     connect_wifi,
+    has_internet_connectivity,
     has_working_ethernet,
     list_wifi_networks,
 )
@@ -82,12 +83,14 @@ class WifiPage(Gtk.Box):
         on_next: Callable[[], None],
         on_back: Callable[[], None] | None = None,
         force_show: bool = False,
+        required: bool = False,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self._state = state
         self._on_next = on_next
         self._on_back = on_back
         self._force_show = force_show
+        self._required = required
         self._busy = False
         self._connected_ssid: str | None = None
 
@@ -216,6 +219,29 @@ class WifiPage(Gtk.Box):
 
         footer.append(nav_box)
 
+        # Étape facultative, sauf si l'édition télécharge ses logiciels (required=True)
+        self._skip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._skip_btn = Gtk.Button(label="Ignorer cette étape")
+        self._skip_btn.add_css_class("flat")
+        self._skip_btn.set_halign(Gtk.Align.CENTER)
+        self._skip_btn.connect("clicked", lambda _btn: self._skip_and_next())
+        self._skip_btn.set_visible(not self._required)
+        self._skip_box.append(self._skip_btn)
+
+        skip_hint = Gtk.Label(
+            label=(
+                "Internet est obligatoire pour installer les logiciels de cette édition. "
+                "Vous pouvez aussi brancher un câble réseau, puis actualiser."
+                if self._required
+                else "Sans Internet, les mises à jour et les logiciels en ligne ne seront pas installés."
+            )
+        )
+        skip_hint.add_css_class("wifi-status-label")
+        skip_hint.set_wrap(True)
+        skip_hint.set_justify(Gtk.Justification.CENTER)
+        self._skip_box.append(skip_hint)
+        footer.append(self._skip_box)
+
         content.append(footer)
 
         clamp.set_child(content)
@@ -254,11 +280,12 @@ class WifiPage(Gtk.Box):
 
         def worker() -> None:
             networks = list_wifi_networks(rescan=rescan)
-            GLib.idle_add(self._populate_networks, networks)
+            online = self._required and has_internet_connectivity()
+            GLib.idle_add(self._populate_networks, networks, online)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _populate_networks(self, networks: list[WifiNetwork]) -> bool:
+    def _populate_networks(self, networks: list[WifiNetwork], online: bool = False) -> bool:
         while (child := self._listbox.get_first_child()) is not None:
             self._listbox.remove(child)
 
@@ -275,12 +302,25 @@ class WifiPage(Gtk.Box):
             self._state.network_mode = "wifi"
             self._state.wifi_ssid = self._connected_ssid
             self._subtitle_label.set_label(f"Connecté à « {self._connected_ssid} »")
+            can_continue = online or not self._required
+            self._next_btn.set_sensitive(can_continue)
+            self._skip_box.set_visible(not can_continue)
+            if not can_continue:
+                self._subtitle_label.set_label(
+                    f"Connecté à « {self._connected_ssid} », mais sans accès à Internet"
+                )
+        elif online:
+            self._state.network_mode = "ethernet"
+            self._state.wifi_ssid = None
+            self._subtitle_label.set_label("Connecté à Internet")
             self._next_btn.set_sensitive(True)
+            self._skip_box.set_visible(False)
         else:
             self._subtitle_label.set_label(
                 "Choisissez un réseau Wi-Fi pour vous connecter à Internet"
             )
             self._next_btn.set_sensitive(False)
+            self._skip_box.set_visible(True)
 
         self._set_busy(False, "Réseaux disponibles")
         return False
@@ -291,7 +331,8 @@ class WifiPage(Gtk.Box):
 
         net = row.network
         if net.in_use:
-            self._confirm_and_next()
+            if self._next_btn.get_sensitive():
+                self._confirm_and_next()
             return
 
         if net.is_secured:
@@ -330,6 +371,7 @@ class WifiPage(Gtk.Box):
     def _start_connect(self, ssid: str, password: str | None) -> None:
         self._error_label.set_visible(False)
         self._set_busy(True, f"Connexion à « {ssid} »…")
+        self._skip_btn.set_sensitive(False)
 
         def worker() -> None:
             ok, err = connect_wifi(ssid, password)
@@ -339,16 +381,23 @@ class WifiPage(Gtk.Box):
 
     def _on_connect_finished(self, ssid: str, ok: bool, err: str) -> bool:
         self._set_busy(False, "Réseaux disponibles")
+        self._skip_btn.set_sensitive(True)
         if ok:
             self._connected_ssid = ssid
             self._state.network_mode = "wifi"
             self._state.wifi_ssid = ssid
-            self._next_btn.set_sensitive(True)
+            self._next_btn.set_sensitive(not self._required)
             self.refresh_networks(rescan=False)
         else:
             self._error_label.set_label(err)
             self._error_label.set_visible(True)
         return False
+
+    def _skip_and_next(self) -> None:
+        self._state.network_mode = "none"
+        self._state.wifi_ssid = None
+        print("[WifiPage] Étape Wi-Fi ignorée par l'utilisateur")
+        self._on_next()
 
     def _confirm_and_next(self) -> None:
         print(f"[WifiPage] Réseau validé : {self._state.network_mode} ({self._state.wifi_ssid})")
