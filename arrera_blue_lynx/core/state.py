@@ -83,7 +83,7 @@ class UserAccount:
     last_name: str
     first_name: str
     username: str
-    password: str
+    password: str = field(repr=False)
     avatar_path: str | None = None
     is_admin: bool = False
     profile: str = "standard"  # "standard", "adult", "child_3_6", "child_6_7", "child_8_10", "teen_11_18"
@@ -99,5 +99,5 @@ class SetupState:
     network_mode: str = "none"  # "ethernet", "wifi" ou "none"
     wifi_ssid: str | None = None
     users: list[UserAccount] = field(default_factory=list)
-    root_password: str | None = None
+    root_password: str | None = field(default=None, repr=False)
     office_suite: str | None = None  # "onlyoffice", "libreoffice" ou None

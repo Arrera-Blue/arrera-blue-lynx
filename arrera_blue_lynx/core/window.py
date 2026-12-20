@@ -96,7 +96,7 @@ class LynxWindow(Adw.ApplicationWindow):
         if idx < len(self._pages):
             self._show_page(idx)
         else:
-            print(f"Fin des pages — état collecté : {self.state}")
+            print("Fin des pages — configuration terminée")
             self.close()
 
     def previous_page(self) -> None:
