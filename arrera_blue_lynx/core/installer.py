@@ -37,8 +37,7 @@ EDU_DNF_PACKAGES: list[str] = [
     "openshot",
     "pinta",
     "gimp",
-    # RPM-Sphere
-    "pysycache",
+    # Copr arrera-software/arrera-blue
     "webapp-manager",
     # Copr arrera-software/education-suite
     "achats",

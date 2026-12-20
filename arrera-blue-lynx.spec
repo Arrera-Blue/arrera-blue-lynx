@@ -1,6 +1,6 @@
 Name:           arrera-blue-lynx
 Version:        2026.1.0
-Release:        10%{?dist}
+Release:        11%{?dist}
 Summary:        Interface de premier démarrage pour Arrera Blue OS
 
 License:        GPL-3.0-or-later
@@ -54,6 +54,9 @@ cp -a assets/. %{buildroot}%{_datadir}/arrera-blue-lynx/assets/
 %{_datadir}/arrera-blue-lynx
 
 %changelog
+* Sun Dec 20 2026 Arrera Software <contact@arrera.org> - 2026.1.0-11
+- Retrait de pysycache (édition Education) : RPM Sphere n'est plus utilisé
+
 * Sun Dec 20 2026 Arrera Software <contact@arrera.org> - 2026.1.0-10
 - Wi-Fi facultatif sur Home et Enterprise, Internet obligatoire sur Education
 - Liste des applications manquantes en fin d'installation et bouton « Réessayer »
