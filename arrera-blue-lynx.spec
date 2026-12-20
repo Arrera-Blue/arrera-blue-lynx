@@ -1,6 +1,6 @@
 Name:           arrera-blue-lynx
 Version:        2026.1.0
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Interface de premier démarrage pour Arrera Blue OS
 
 License:        GPL-3.0-or-later
@@ -54,6 +54,11 @@ cp -a assets/. %{buildroot}%{_datadir}/arrera-blue-lynx/assets/
 %{_datadir}/arrera-blue-lynx
 
 %changelog
+* Sun Dec 20 2026 Arrera Software <contact@arrera.org> - 2026.1.0-10
+- Wi-Fi facultatif sur Home et Enterprise, Internet obligatoire sur Education
+- Liste des applications manquantes en fin d'installation et bouton « Réessayer »
+- Les mots de passe ne sont plus écrits en clair dans le journal
+- L'identifiant « arrera » est désormais réservé
 * Fri Dec 04 2026 Arrera Software <contact@arrera.org> - 2026.1.0-9
 - Vérification dynamique de l'architecture Flatpak (flatpak remote-info --arch) et installation un par un avec 3 retries non bloquants
 

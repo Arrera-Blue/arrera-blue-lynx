@@ -6,8 +6,7 @@ from dataclasses import dataclass, field
 
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 HOSTNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
-RESERVED_USERNAMES = {"root", "daemon", "bin", "sys", "nobody", "arrera-setup"}
-
+RESERVED_USERNAMES = {"root", "daemon", "bin", "sys", "nobody", "arrera", "arrera-setup"}
 CHILD_PROFILES: list[tuple[str, str]] = [
     ("child_3_6", "Enfant (3 - 6 ans)"),
     ("child_6_7", "Enfant (6 - 7 ans)"),
